@@ -1,0 +1,43 @@
+// AI-assisted isolated regression fixtures; run from repository root.
+const fs=require('fs'),assert=require('assert/strict');
+const {chromium}=require('playwright');
+fs.mkdirSync('work',{recursive:true});
+const source=fs.readFileSync('xuexitong-pr6-ai.user.js','utf8');
+// Open the UI shadow root only in this fixture so Playwright can inspect it.
+const hook=source.replace("mode:'closed'","mode:'open'").replace('  (function main() {',`window.uiTest={shuParseSites,shuSiteAllowed,shuActivatePage,showConfigUI,config:()=>CONFIG,logs:()=>logLines,log};
+  startWatch=()=>{window.watchCalls=(window.watchCalls||0)+1};homeworkTask=()=>{window.workCalls=(window.workCalls||0)+1};
+  (function main() {`);
+(async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.PR6_BROWSER_PATH?{executablePath:process.env.PR6_BROWSER_PATH}:{})});
+ const results=[],errors=[],requests=[];const run=async(name,fn)=>{try{await fn();results.push({name,ok:true})}catch(e){results.push({name,ok:false,error:e.message})}};
+ const context=await browser.newContext({viewport:{width:1280,height:850}});
+ await context.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><html lang="zh"><head><meta charset="utf-8"></head><body style="margin:0;background:#f5f5f5;font-family:system-ui"><main style="padding:64px;color:#3b3b43"><h1 style="font-size:28px">课程学习</h1><p>在熟悉的页面里，安排你的学习进度。</p><section style="margin-top:40px;padding:32px;background:white;max-width:560px;border-radius:12px"><h2>今天的学习计划</h2><p>打开课程章节，继续上一节的内容。</p></section></main></body></html>'}));
+ const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+ await page.exposeFunction('mockRequest',args=>requests.push(args));
+ await page.addInitScript(()=>{window.saved={cxConfig:{aiKey:'TEST_SECRET_DO_NOT_RENDER',reportUrl:'https://reports.invalid',aiEnabled:false},cxMigV105:true};window.GM_getValue=(k,d)=>window.saved[k]??d;window.GM_setValue=(k,v)=>window.saved[k]=structuredClone(v);window.GM_info={script:{version:'1.0.11.12'}};window.GM_xmlhttpRequest=a=>window.mockRequest(a);});
+ await page.goto('https://news.example.edu.cn/article');await page.addScriptTag({content:hook});
+ await run('All-site compact launcher without course engine or telemetry',async()=>{assert(await page.locator('#cx-panel.cx-compact').isVisible());assert.equal(await page.evaluate(()=>watchCalls||0).catch(()=>0),0);await page.waitForTimeout(1000);assert.equal(requests.length,0)});
+ await run('Domain normalization strips private course query parameters',async()=>{assert.deepEqual(await page.evaluate(()=>uiTest.shuParseSites('https://mooc.school.edu.cn/mycourse/studentstudy?enc=private\n*.chaoxing.com\nmooc.school.edu.cn')),['https://mooc.school.edu.cn','*.chaoxing.com','mooc.school.edu.cn'])});
+ await run('Invalid schemes credentials and unrestricted wildcard are rejected',async()=>{assert(await page.evaluate(()=>['javascript:alert(1)','https://user:pass@site.com','*','*.a.com/path'].every(s=>{try{uiTest.shuParseSites(s);return false}catch(e){return true}})))});
+ await run('Exact domains and suffix boundaries prevent lookalike matching',async()=>{assert(await page.evaluate(()=>uiTest.shuSiteAllowed('https://a.chaoxing.com/a')&&!uiTest.shuSiteAllowed('https://evilchaoxing.com')&&!uiTest.shuSiteAllowed('https://chaoxing.com.evil.test')))});
+ await page.locator('#cxCfgBtn').click();
+ await run('Settings open; existing API key is not exposed in DOM',async()=>{assert(await page.locator('#cfgSites').isVisible());assert.equal(await page.locator('#cfgAIKey').inputValue(),'');assert(!(await page.content()).includes('TEST_SECRET_DO_NOT_RENDER'))});
+ await page.screenshot({path:'work/ui-desktop-sites.png'});
+ await page.setViewportSize({width:375,height:812});await page.screenshot({path:'work/ui-mobile-sites.png'});
+ await run('375px settings and save action fit the viewport',async()=>{const box=await page.locator('#cxCfgPanel').boundingBox(),save=await page.locator('#cfgSave').boundingBox();assert(box.x>=0&&box.x+box.width<=375&&save.y+save.height<=812);assert(await page.locator('#cxCfgPanel').evaluate(e=>e.scrollWidth===e.clientWidth))});
+ await page.setViewportSize({width:1280,height:850});
+ await run('Invalid site entry blocks save and leaves existing config intact',async()=>{await page.locator('#cfgSites').fill('javascript:alert(1)');await page.locator('#cfgSave').click();assert(await page.locator('#cfgSiteError').textContent());assert(await page.evaluate(()=>uiTest.config().courseSites.includes('chaoxing')))});
+ await run('Add current site and persist globally without overwriting saved API key',async()=>{await page.locator('#cfgDefaultSites').click();await page.locator('#cfgAddSite').click();await page.locator('#cfgSave').click();assert(await page.evaluate(()=>saved.cxConfig.courseSites.includes(location.origin)));assert.equal(await page.evaluate(()=>saved.cxConfig.aiKey),'TEST_SECRET_DO_NOT_RENDER');assert.equal(await page.locator('#cxStatus').textContent(),'等待课程页')});
+ await run('Unknown domain course route starts only after adding it and starts once',async()=>{await page.evaluate(()=>history.replaceState({},'','/mycourse/studentstudy?mooc2=1'));await page.evaluate(()=>{uiTest.shuActivatePage();uiTest.shuActivatePage()});assert.equal(await page.evaluate(()=>watchCalls),1)});
+ await page.locator('#cxCfgBtn').click();await page.locator('[data-tab="1"]').click();await page.screenshot({path:'work/ui-desktop-ai.png'});
+ await run('Provider change populates API model and tabs remain keyboard accessible',async()=>{await page.locator('[data-tab="1"]').focus();await page.keyboard.press('ArrowRight');assert(await page.locator('#cfgSpeed').isVisible());await page.keyboard.press('ArrowLeft');await page.locator('#cfgProvider').selectOption('qwen');assert.equal(await page.locator('#cfgAIModel').inputValue(),'qwen-plus');await page.keyboard.press('Escape');assert.equal(await page.locator('#cxCfgPanel').count(),0);assert(await page.locator('#cxCfgBtn').evaluate(e=>e===e.getRootNode().activeElement))});
+ await run('Empty site list disables active automation and report delivery',async()=>{await page.locator('#cxCfgBtn').click();await page.locator('#cfgSites').fill('');await page.locator('#cfgSave').click();assert.equal(await page.locator('#cxStatus').textContent(),'未启用');assert(!(await page.evaluate(()=>uiTest.shuSiteAllowed())));await page.waitForTimeout(1000);const count=requests.length;await page.evaluate(()=>uiTest.log('after disable'));await page.waitForTimeout(1000);assert.equal(requests.length,count)});
+ await run('Logs render untrusted strings as plain text',async()=>{await page.evaluate(()=>uiTest.log('<img src=x onerror="window.bad=true">'));assert.equal(await page.locator('#cxLogs img').count(),0);assert(!(await page.evaluate(()=>window.bad)))});
+ await page.locator('#cxCfgBtn').click();await page.locator('#cfgSites').fill('https://news.example.edu.cn');await page.locator('#cfgSave').click();
+ await run('Saved URL list survives reload and activates configured course host',async()=>{const saved=await page.evaluate(()=>window.saved);await page.reload();await page.evaluate(data=>window.saved=data,saved);await page.addScriptTag({content:hook});assert.equal(await page.evaluate(()=>watchCalls),1)});
+ const closed=await context.newPage();await closed.goto('https://unlisted.example.net/');await closed.addScriptTag({content:source});
+ await run('Distributed script uses a closed UI root on ordinary pages',async()=>{assert(await closed.evaluate(()=>!!document.getElementById('cx-ui-host')&&document.getElementById('cx-ui-host').shadowRoot===null&&!document.querySelector('#cfgAIKey')))});
+ await closed.screenshot({path:'work/ui-launcher.png'});
+ await page.close();await browser.close();
+ fs.writeFileSync('work/global-ui-test-results.json',JSON.stringify({tests:results.length,passed:results.filter(x=>x.ok).length,failed:results.filter(x=>!x.ok),errors},null,2));results.forEach(r=>console.log((r.ok?'PASS ':'FAIL ')+r.name+(r.error?' '+r.error:'')));assert(results.every(r=>r.ok));assert.equal(errors.length,0);
+})().catch(e=>{console.error(e);process.exitCode=1});

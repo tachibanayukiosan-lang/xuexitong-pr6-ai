@@ -1,0 +1,9 @@
+Body          #3b3b43 on #ffffff  PASS  11.10:1  (needs 4.5:1, normal text)
+Secondary     #6b6670 on #ffffff  PASS  5.59:1  (needs 4.5:1, normal text)
+Selected tab  #3b3b43 on #fce8f3  PASS  9.50:1  (needs 4.5:1, normal text)
+Save          #ffffff on #3b3b43  PASS  11.10:1  (needs 4.5:1, normal text)
+Error         #dc2626 on #ffffff  PASS  4.83:1  (needs 4.5:1, normal text)
+Warning       #b45309 on #ffffff  PASS  5.02:1  (needs 4.5:1, normal text)
+Success       #15803d on #ffffff  PASS  5.02:1  (needs 4.5:1, normal text)
+
+7/7 pass

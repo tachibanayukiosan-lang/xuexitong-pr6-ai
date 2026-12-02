@@ -1,0 +1,11 @@
+{
+  "name": "xuexitong-pr6-ai",
+  "version": "1.0.11.12",
+  "private": true,
+  "description": "Unofficial AI-assisted PR6 variant; userscript requires no build",
+  "license": "MIT",
+  "scripts": {
+    "check": "node --check xuexitong-pr6-ai.user.js",
+    "test": "node tests/course-tests.cjs && node tests/ui-tests.cjs"
+  }
+}
